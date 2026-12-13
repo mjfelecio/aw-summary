@@ -1,0 +1,36 @@
+[build-system]
+requires = ["uv_build==0.10.7"]
+build-backend = "uv_build"
+
+[project]
+name = "aw-summary"
+version = "0.1.0"
+description = "Read-only, coverage-aware ActivityWatch summaries for the command line"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Mark James V. Felecio" }]
+keywords = ["activitywatch", "time-tracking", "privacy", "cli"]
+classifiers = [
+    "Environment :: Console",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Utilities",
+]
+dependencies = ["aw-client==0.5.15", "requests>=2.33,<3", "tzdata>=2025.2"]
+
+[project.scripts]
+aw-summary = "aw_summary.cli:main"
+
+[project.urls]
+Repository = "https://github.com/mjfelecio/aw-summary"
+Issues = "https://github.com/mjfelecio/aw-summary/issues"
+
+[dependency-groups]
+dev = ["ruff==0.15.2"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]

@@ -1,0 +1,186 @@
+{
+  "devices": [
+    {
+      "applications": {
+        "Firefox": 10.0,
+        "Visual Studio Code": 15.0
+      },
+      "blocks": [
+        {
+          "active_interval_count": 2,
+          "active_seconds": 25.0,
+          "applications": {
+            "Firefox": 10.0,
+            "Visual Studio Code": 15.0
+          },
+          "slot_end": "2025-03-01T00:30:00+00:00",
+          "slot_start": "2025-03-01T00:00:00+00:00"
+        }
+      ],
+      "coverage": {
+        "afk": {
+          "buckets": 1,
+          "gap_count": 1,
+          "gap_seconds": 86360.0,
+          "gaps": [
+            {
+              "end": "2025-03-02T00:00:00+00:00",
+              "seconds": 86360.0,
+              "start": "2025-03-01T00:00:40+00:00"
+            }
+          ],
+          "observed": [
+            {
+              "end": "2025-03-01T00:00:40+00:00",
+              "seconds": 40.0,
+              "start": "2025-03-01T00:00:00+00:00"
+            }
+          ],
+          "observed_interval_count": 1,
+          "observed_seconds": 40.0,
+          "state": "observed"
+        },
+        "browser": {
+          "buckets": 1,
+          "gap_count": 0,
+          "gap_seconds": 0.0,
+          "gaps": [],
+          "observed": [
+            {
+              "end": "2025-03-01T00:00:10+00:00",
+              "seconds": 10.0,
+              "start": "2025-03-01T00:00:00+00:00"
+            }
+          ],
+          "observed_interval_count": 1,
+          "observed_seconds": 10.0,
+          "state": "observed"
+        },
+        "window": {
+          "buckets": 1,
+          "gap_count": 2,
+          "gap_seconds": 86365.0,
+          "gaps": [
+            {
+              "end": "2025-03-01T00:00:15+00:00",
+              "seconds": 5.0,
+              "start": "2025-03-01T00:00:10+00:00"
+            },
+            {
+              "end": "2025-03-02T00:00:00+00:00",
+              "seconds": 86360.0,
+              "start": "2025-03-01T00:00:40+00:00"
+            }
+          ],
+          "observed": [
+            {
+              "end": "2025-03-01T00:00:10+00:00",
+              "seconds": 10.0,
+              "start": "2025-03-01T00:00:00+00:00"
+            },
+            {
+              "end": "2025-03-01T00:00:40+00:00",
+              "seconds": 25.0,
+              "start": "2025-03-01T00:00:15+00:00"
+            }
+          ],
+          "observed_interval_count": 2,
+          "observed_seconds": 35.0,
+          "state": "observed"
+        }
+      },
+      "coverage_complete": false,
+      "durations": {
+        "confirmed_active_foreground_seconds": 25.0,
+        "confirmed_browser_foreground_seconds": 10.0,
+        "foreground_unknown_afk_seconds": 0.0,
+        "observed_afk_seconds": 10.0,
+        "reconciled_browser_seconds": 10.0
+      },
+      "first_observed": "2025-03-01T00:00:00+00:00",
+      "id": "device-1",
+      "last_observed": "2025-03-01T00:00:40+00:00",
+      "uncategorized": {
+        "application_seconds": 0,
+        "website_seconds": 10.0
+      },
+      "warnings": [
+        {
+          "affects": [
+            "coverage",
+            "activity",
+            "applications",
+            "browser",
+            "blocks"
+          ],
+          "code": "coverage_gaps",
+          "watcher": "window"
+        },
+        {
+          "affects": [
+            "coverage",
+            "activity",
+            "applications",
+            "browser",
+            "blocks"
+          ],
+          "code": "watcher_stale",
+          "watcher": "window"
+        },
+        {
+          "affects": [
+            "coverage",
+            "activity",
+            "afk",
+            "applications",
+            "browser",
+            "blocks"
+          ],
+          "code": "coverage_gaps",
+          "watcher": "afk"
+        },
+        {
+          "affects": [
+            "coverage",
+            "activity",
+            "afk",
+            "applications",
+            "browser",
+            "blocks"
+          ],
+          "code": "watcher_stale",
+          "watcher": "afk"
+        }
+      ],
+      "watcher_types": [
+        "afk",
+        "browser",
+        "window"
+      ],
+      "websites": {
+        "Other website": 10.0
+      }
+    }
+  ],
+  "interval": {
+    "coverage_interval_limit": 12,
+    "elapsed_seconds": 86400.0,
+    "end": "2025-03-02T00:00:00+00:00",
+    "first_date": "2025-03-01",
+    "has_unelapsed_time": false,
+    "last_date": "2025-03-01",
+    "observed_through": "2025-03-02T00:00:00+00:00",
+    "start": "2025-03-01T00:00:00+00:00"
+  },
+  "kind": "activity",
+  "retrieved_at": "2025-03-02T00:00:00+00:00",
+  "schema_version": "1.0",
+  "source": {
+    "method": "aw-client/query_bucket",
+    "name": "ActivityWatch",
+    "server_version": "v0.13.2"
+  },
+  "status": "ok",
+  "timezone": "UTC",
+  "warnings": []
+}
