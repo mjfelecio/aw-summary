@@ -26,4 +26,7 @@ jobs:
       - run: uv run --locked ruff format --check
       - run: uv run --locked python -m unittest discover -s tests -v
       - run: uv build
-      - run: uv run --no-project --isolated --with dist/aw_summary-0.1.0-py3-none-any.whl aw-summary --help
+      - run: |
+          wheel=(dist/aw_summary-*.whl)
+          test "${#wheel[@]}" -eq 1
+          uv run --no-project --isolated --with "${wheel[0]}" aw-summary --help

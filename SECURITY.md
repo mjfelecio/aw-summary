@@ -6,4 +6,6 @@ Report retrieval issues a fixed ActivityWatch query over discovered buckets with
 
 Output can disclose registered application labels, timestamps, usage durations and explicitly approved DNS domains. It groups unknown application names and unapproved domains. It excludes hostnames, bucket IDs, window titles, file names, complete URLs, credentials, paths and URL parameters found in activity data. Time patterns and approved labels can still reveal sensitive information. Review output before sending it to any remote agent or service. A terminal connector can transfer command output beyond the machine.
 
+`--block-websites` adds the timing of reconciled browsing to the JSON report. With approved DNS names, the option also reports their use in each half hour. Review the combined timing and labels before sharing that report.
+
 Report suspected vulnerabilities privately via [GitHub private vulnerability reporting](https://github.com/mjfelecio/aw-summary/security/advisories/new). Use a synthetic reproduction and omit personal event data.

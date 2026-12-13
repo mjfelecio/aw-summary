@@ -1,7 +1,7 @@
 """Reconcile window, AFK and tab evidence on a single device."""
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, tzinfo
 
@@ -11,6 +11,7 @@ from .privacy import CONFLICT_APP, CONFLICT_SITE, OTHER_APP, OTHER_SITE, applica
 STALE_AFTER = 180 * SECOND
 BLOCK_LENGTH = 30 * 60 * SECOND
 COVERAGE_DISPLAY_LIMIT = 12
+GAP_BANDS = ("under_5_seconds", "5_to_under_60_seconds", "60_seconds_or_more")
 WATCHERS = ("window", "afk", "browser")
 AFFECTS = {
     "window": ["coverage", "activity", "applications", "browser", "blocks"],
@@ -90,31 +91,74 @@ def coverage_sample(spans: list[Span], zone: tzinfo, details: bool) -> list[dict
     return span_list(spans, zone)
 
 
+def gap_bands(gaps: list[Span]) -> dict:
+    counts: Counter[str] = Counter()
+    durations: Counter[str] = Counter()
+    for start, end in gaps:
+        duration = end - start
+        if duration < 5 * SECOND:
+            band = GAP_BANDS[0]
+        elif duration < 60 * SECOND:
+            band = GAP_BANDS[1]
+        else:
+            band = GAP_BANDS[2]
+        counts[band] += 1
+        durations[band] += duration
+    return {
+        band: {"count": counts[band], "seconds": durations[band] / SECOND} for band in GAP_BANDS
+    }
+
+
 def totals(counts: Counter[str]) -> dict[str, float]:
     return {name: duration / SECOND for name, duration in sorted(counts.items())}
 
 
-def blocks(active: list[Event], zone: tzinfo) -> list[dict]:
+def slot_pieces(span: Span) -> Iterator[tuple[int, Span]]:
+    low, high = span
+    while low < high:
+        slot = (low // BLOCK_LENGTH) * BLOCK_LENGTH
+        end = min(high, slot + BLOCK_LENGTH)
+        yield slot, (low, end)
+        low = end
+
+
+def blocks(
+    active: list[Event],
+    zone: tzinfo,
+    *,
+    browser: list[Event] | None = None,
+    browser_gaps: Iterable[Span] = (),
+) -> list[dict]:
     spans: dict[int, list[Span]] = defaultdict(list)
-    counts: dict[int, Counter[str]] = defaultdict(Counter)
+    applications: dict[int, Counter[str]] = defaultdict(Counter)
     for event in active:
-        low, high = event.span
-        while low < high:
-            slot = (low // BLOCK_LENGTH) * BLOCK_LENGTH
-            end = min(high, slot + BLOCK_LENGTH)
-            spans[slot].append((low, end))
-            counts[slot][event.value] += end - low
-            low = end
-    return [
-        {
+        for slot, (start, end) in slot_pieces(event.span):
+            spans[slot].append((start, end))
+            applications[slot][event.value] += end - start
+    result = {
+        slot: {
             "slot_start": stamp(slot, zone),
             "slot_end": stamp(slot + BLOCK_LENGTH, zone),
             "active_seconds": seconds(pieces),
             "active_interval_count": len(union(pieces)),
-            "applications": totals(counts[slot]),
+            "applications": totals(applications[slot]),
         }
         for slot, pieces in sorted(spans.items())
-    ]
+    }
+    if browser is not None:
+        websites: dict[int, Counter[str]] = defaultdict(Counter)
+        gaps: Counter[int] = Counter()
+        for event in browser:
+            for slot, (start, end) in slot_pieces(event.span):
+                websites[slot][event.value] += end - start
+        for gap in browser_gaps:
+            for slot, (start, end) in slot_pieces(gap):
+                gaps[slot] += end - start
+        for slot, block in result.items():
+            counts = websites.get(slot)
+            block["websites"] = None if not counts and gaps[slot] else totals(counts or Counter())
+            block["browser_gap_seconds"] = gaps[slot] / SECOND
+    return list(result.values())
 
 
 def window_activity(windows: list[Event], afk: list[Event]):
@@ -187,6 +231,7 @@ def summary(
     approved_domains: tuple,
     *,
     details: bool = False,
+    block_websites: bool = False,
 ):
     events, invalid = collect_events(buckets, records, bounds, approved_domains)
     active, away, unknown, known_afk, covered, afk_conflicts, ambiguous = window_activity(
@@ -225,6 +270,7 @@ def summary(
         if kind in {"window", "afk"} and scope and bounds[1] == now and observed:
             if now - observed[-1][1] > STALE_AFTER:
                 warnings.append(warning("watcher_stale", kind))
+        longest_gap = max(gaps, key=lambda gap: (gap[1] - gap[0], -gap[0]), default=None)
         coverage[kind] = {
             "state": state,
             "buckets": watcher_count,
@@ -232,6 +278,8 @@ def summary(
             "gap_seconds": seconds(gaps),
             "observed_interval_count": len(observed),
             "gap_count": len(gaps),
+            "gap_bands": gap_bands(gaps),
+            "longest_gap": span_json(longest_gap, zone) if longest_gap is not None else None,
             "observed": coverage_sample(observed, zone, details),
             "gaps": coverage_sample(gaps, zone, details),
         }
@@ -266,7 +314,9 @@ def summary(
         },
         "applications": app_usage,
         "websites": web_usage,
-        "blocks": blocks(active, zone),
+        "blocks": blocks(
+            active, zone, browser=browser if block_websites else None, browser_gaps=browser_gaps
+        ),
         "uncategorized": {
             "application_seconds": app_usage.get(OTHER_APP, 0) if app_usage is not None else None,
             "website_seconds": web_usage.get(OTHER_SITE, 0) if web_usage is not None else None,

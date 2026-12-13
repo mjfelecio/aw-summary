@@ -139,13 +139,46 @@ class CliTests(unittest.TestCase):
             *BUCKETS,
         ]:
             self.assertNotIn(literal, encoded)
-        self.assertEqual(report["schema_version"], "1.0")
+        self.assertEqual(report["schema_version"], "1.1")
         self.assertEqual(report["devices"][0]["websites"], {OTHER_SITE: 10})
+        for block in report["devices"][0]["blocks"]:
+            self.assertNotIn("websites", block)
+            self.assertNotIn("browser_gap_seconds", block)
         self.assertEqual(
             report["devices"][0]["applications"], {"Firefox": 10, "Other application": 20}
         )
         self.assertTrue(report["interval"]["has_unelapsed_time"])
         self.assertEqual(report["interval"]["observed_through"], NOW.isoformat())
+
+    def test_block_websites_respects_private_domain_approval(self):
+        default = self.invoke("--date", "2025-03-01", "--details", "--block-websites")
+        path = Path(self.config_dir) / "settings.toml"
+        path.write_text('approved_domains = ["example.org"]\n')
+        approved = self.invoke("--date", "2025-03-01", "--config", str(path), "--block-websites")
+        for (status, report), domain in ((default, OTHER_SITE), (approved, "example.org")):
+            self.assertEqual(status, 0)
+            block = report["devices"][0]["blocks"][0]
+            self.assertEqual(block["websites"], {domain: 10})
+            self.assertEqual(block["browser_gap_seconds"], 0)
+            encoded = render_json(report)
+            for literal in [
+                PRIVATE_TITLE,
+                PRIVATE_HOST,
+                "TEST_SECRET_VALUE",
+                "customer.example.org",
+                "/private/invoice",
+                "user:password",
+            ]:
+                self.assertNotIn(literal, encoded)
+        self.assertEqual([call[0] for call in self.server.calls], ["GET", "GET", "POST"] * 2)
+
+    def test_block_websites_requires_json_activity_mode(self):
+        for args in (["--today", "--block-websites"], ["--health", "--json", "--block-websites"]):
+            with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as error:
+                    main(args)
+                self.assertEqual(error.exception.code, 2)
+        self.assertEqual(self.server.calls, [])
 
     def test_approved_domains_and_invalid_urls(self):
         self.assertEqual(site(PRIVATE_URL, ("example.org",)), "example.org")

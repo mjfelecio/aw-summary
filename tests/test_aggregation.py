@@ -1,4 +1,5 @@
 import unittest
+from collections import Counter
 from datetime import UTC, date, datetime
 
 from aw_summary.activitywatch import Bucket, device_groups
@@ -10,7 +11,7 @@ from aw_summary.aggregate import (
     summary,
 )
 from aw_summary.config import boundaries, timezone
-from aw_summary.intervals import SECOND, overlap, partition, subtract, tick, union
+from aw_summary.intervals import SECOND, instant, overlap, partition, subtract, tick, union
 
 ORIGIN = datetime(2025, 3, 1, tzinfo=UTC)
 ZERO = tick(ORIGIN)
@@ -21,11 +22,17 @@ BUCKETS = [WINDOW, AFK, BROWSER]
 
 
 def event(start, duration, **data):
-    return {"timestamp": f"2025-03-01T00:00:{start:02d}+00:00", "duration": duration, "data": data}
+    return {
+        "timestamp": instant(ZERO + round(start * SECOND)).isoformat(),
+        "duration": duration,
+        "data": data,
+    }
 
 
-def summarize(events, buckets=BUCKETS, end=60, now=600, domains=()):
-    return summary(buckets, events, (ZERO, ZERO + end * SECOND), UTC, ZERO + now * SECOND, domains)
+def summarize(events, buckets=BUCKETS, end=60, now=600, domains=(), **options):
+    return summary(
+        buckets, events, (ZERO, ZERO + end * SECOND), UTC, ZERO + now * SECOND, domains, **options
+    )
 
 
 class DateTests(unittest.TestCase):
@@ -106,6 +113,51 @@ class AggregationTests(unittest.TestCase):
         self.assertEqual(shown, coverage_sample(spans[-COVERAGE_DISPLAY_LIMIT:], UTC, True))
         self.assertEqual(len(coverage_sample(spans, UTC, True)), len(spans))
 
+    def test_gap_bands_and_longest_use_all_spans(self):
+        gap_lengths = [4_999_999] * 13 + [5 * SECOND, 59_999_999, 60 * SECOND, 60 * SECOND]
+        windows = [event(0, 1, app="code")]
+        cursor = SECOND
+        for gap in gap_lengths:
+            cursor += gap
+            windows.append(event(cursor / SECOND, 1, app="code"))
+            cursor += SECOND
+        scope = cursor / SECOND
+        records = {WINDOW.id: windows, AFK.id: [event(0, scope, status="not-afk")]}
+        device = summarize(records, end=scope)
+        coverage = device["coverage"]["window"]
+        self.assertEqual(len(coverage["gaps"]), COVERAGE_DISPLAY_LIMIT)
+        self.assertEqual(
+            coverage["gap_bands"],
+            {
+                "under_5_seconds": {"count": 13, "seconds": 64.999987},
+                "5_to_under_60_seconds": {"count": 2, "seconds": 64.999999},
+                "60_seconds_or_more": {"count": 2, "seconds": 120},
+            },
+        )
+        self.assertEqual(
+            sum(band["count"] for band in coverage["gap_bands"].values()), coverage["gap_count"]
+        )
+        self.assertAlmostEqual(
+            sum(band["seconds"] for band in coverage["gap_bands"].values()),
+            coverage["gap_seconds"],
+            places=6,
+        )
+        start = cursor - 122 * SECOND
+        self.assertEqual(
+            coverage["longest_gap"],
+            {
+                "start": instant(ZERO + start).isoformat(),
+                "end": instant(ZERO + start + 60 * SECOND).isoformat(),
+                "seconds": 60,
+            },
+        )
+        detailed = summarize(records, end=scope, details=True)["coverage"]["window"]
+        self.assertEqual(detailed["longest_gap"], coverage["longest_gap"])
+        self.assertEqual(detailed["gap_bands"], coverage["gap_bands"])
+        self.assertEqual(len(detailed["gaps"]), 17)
+        self.assertIsNone(device["coverage"]["afk"]["longest_gap"])
+        self.assertIsNone(device["coverage"]["browser"]["longest_gap"])
+
     def test_overlaps_and_conflicts(self):
         result = summarize(
             {
@@ -151,6 +203,58 @@ class AggregationTests(unittest.TestCase):
             result["websites"], {"example.org": 10, "Ambiguous website": 2, "sample.example": 3}
         )
 
+    def test_website_blocks_reconcile_across_midnight_and_half_hour_boundaries(self):
+        records = {
+            WINDOW.id: [
+                event(86390, 20, app="firefox"),
+                event(89990, 20, app="firefox"),
+                event(91800, 10, app="code"),
+            ],
+            AFK.id: [
+                event(86390, 18, status="not-afk"),
+                event(86408, 2, status="afk"),
+                event(89990, 1820, status="not-afk"),
+            ],
+            BROWSER.id: [
+                event(86390, 25, url="https://example.org/page"),
+                event(86400, 3, url="https://sample.example/overlap"),
+                event(89995, 10, url="https://restricted.example/path"),
+                event(91800, 10, url="https://example.org/background"),
+            ],
+        }
+        result = summarize(
+            records,
+            end=91810,
+            now=92000,
+            domains=("example.org", "sample.example"),
+            block_websites=True,
+        )
+        combined = Counter()
+        for block in result["blocks"]:
+            combined.update(block["websites"] or {})
+            self.assertLessEqual(sum((block["websites"] or {}).values()), block["active_seconds"])
+        self.assertEqual(dict(combined), result["websites"])
+        self.assertEqual(sum(combined.values()), result["durations"]["reconciled_browser_seconds"])
+        self.assertEqual(
+            [block["websites"] for block in result["blocks"]],
+            [
+                {"example.org": 10},
+                {"Ambiguous website": 3, "example.org": 5},
+                {"Other website": 5},
+                {"Other website": 5},
+                {},
+            ],
+        )
+        self.assertEqual(
+            [block["browser_gap_seconds"] for block in result["blocks"]], [0, 0, 5, 5, 0]
+        )
+        self.assertEqual(result["blocks"][1]["slot_start"], "2025-03-02T00:00:00+00:00")
+        self.assertEqual(result["blocks"][2]["slot_end"], "2025-03-02T01:00:00+00:00")
+        self.assertEqual(
+            sum(block["browser_gap_seconds"] for block in result["blocks"]),
+            result["coverage"]["browser"]["gap_seconds"],
+        )
+
     def test_missing_or_stale_afk(self):
         result = summarize({WINDOW.id: [event(0, 10, app="code")]}, [WINDOW])
         self.assertIsNone(result["durations"]["confirmed_active_foreground_seconds"])
@@ -172,10 +276,16 @@ class AggregationTests(unittest.TestCase):
         result = summarize(
             {WINDOW.id: [event(0, 20, app="firefox")], AFK.id: [event(0, 20, status="not-afk")]},
             [WINDOW, AFK],
+            block_websites=True,
         )
         self.assertEqual(result["durations"]["confirmed_browser_foreground_seconds"], 20)
         self.assertIsNone(result["websites"])
+        self.assertIsNone(result["blocks"][0]["websites"])
+        self.assertEqual(result["blocks"][0]["browser_gap_seconds"], 20)
         self.assertEqual(result["coverage"]["browser"]["gaps"][0]["seconds"], 20)
+        self.assertEqual(
+            result["coverage"]["browser"]["longest_gap"], result["coverage"]["browser"]["gaps"][0]
+        )
         empty = summarize({})
         self.assertEqual(empty["coverage"]["window"]["state"], "no_records")
         self.assertTrue(all(value is None for value in empty["durations"].values()))
@@ -199,7 +309,9 @@ class AggregationTests(unittest.TestCase):
             AFK.id: [event(0, 20, status="not-afk")],
             another.id: [event(0, 20, url="https://example.org")],
         }
-        self.assertIsNone(summarize(raw, groups[0])["websites"])
+        primary = summarize(raw, groups[0], block_websites=True)
+        self.assertIsNone(primary["websites"])
+        self.assertIsNone(primary["blocks"][0]["websites"])
         self.assertIsNone(summarize(raw, groups[1])["applications"])
 
     def test_invalid_event_data(self):

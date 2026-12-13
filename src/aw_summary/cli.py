@@ -14,7 +14,7 @@ from .activitywatch import RetrievalError
 from .intervals import tick
 from .output import render_json, render_text
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 
 
 def civil_date(value: str) -> date:
@@ -49,6 +49,9 @@ def parser() -> argparse.ArgumentParser:
     cli.add_argument("--json", action="store_true", help="emit a JSON report or runtime error")
     cli.add_argument(
         "--details", action="store_true", help="include all coverage intervals in JSON"
+    )
+    cli.add_argument(
+        "--block-websites", action="store_true", help="include per-block website breakdowns in JSON"
     )
     cli.add_argument("--version", action="version", version=f"%(prog)s {version('aw-summary')}")
     return cli
@@ -118,6 +121,7 @@ def build_report(args, client: activitywatch.ReadClient, now: datetime) -> dict:
                 as_of,
                 settings.approved_domains,
                 details=args.details,
+                block_websites=args.block_websites,
             )
         )
     return report
@@ -132,7 +136,10 @@ def error_report(code: str, message: str) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    cli = parser()
+    args = cli.parse_args(argv)
+    if args.block_websites and (not args.json or args.health):
+        cli.error("--block-websites requires --json and an activity report")
     exit_code = 0
     try:
         with requests.Session() as session:

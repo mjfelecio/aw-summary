@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Add opt-in website totals and browser coverage gaps within half-hour activity blocks.
+- Summarize each watcher's coverage gaps by duration and include its longest gap.
+- Document the additive JSON schema 1.1 and the meaning of optional fields.
+
 ## 0.1.0
 
 - Add bounded, read-only ActivityWatch reports and watcher health checks.

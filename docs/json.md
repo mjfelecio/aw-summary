@@ -1,6 +1,6 @@
-# JSON contract for schema 1.0
+# JSON contract for schema 1.1
 
-Pass `--json` for one object on standard output. JSON keys are sorted for predictable parsing. Field order does not carry meaning. Full precision is preserved to the nearest microsecond, and durations are seconds. Parse timestamps as ISO 8601 with explicit offsets. Treat unknown duration values as JSON `null`. A numeric zero represents zero in the usable observations over the relevant scope and can coexist with warnings about incomplete coverage.
+Pass `--json` for one object on standard output. JSON keys are sorted for predictable parsing. Field order does not carry meaning. Full precision is preserved to the nearest microsecond, and durations are seconds. Parse timestamps as ISO 8601 with explicit offsets. Schema 1.1 adds fields to schema 1.0. Ignore unrecognized fields and warning codes. An absent optional field means that the report did not include the feature. An explicit `null` has the unavailable or inapplicable meaning defined for that field. A numeric zero represents zero in the usable observations over the relevant scope and can coexist with warnings about incomplete coverage.
 
 | Exit status | JSON status | Meaning |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ An error object contains `schema_version`, `status` and `error` with `code` and 
 
 | Field | Meaning |
 | --- | --- |
-| `schema_version` | `"1.0"`. Consumers should tolerate new fields and warning codes. |
+| `schema_version` | `"1.1"`. Consumers reading schemas 1.0 and 1.1 should tolerate absent additions from 1.1. |
 | `status`, `kind` | `"ok"` and either `"activity"` or `"health"`. |
 | `timezone`, `retrieved_at` | IANA timezone name and retrieval start timestamp in that zone. |
 | `source` | `name` is `ActivityWatch`. `method` is `aw-client/query_bucket` for reports or `aw-client/health` for probes. `server_version` can be null. |
@@ -37,7 +37,22 @@ An activity report adds `interval` with the inclusive `first_date` and `last_dat
 | `blocks` | Chronological half-hour bins with `slot_start`, `slot_end`, `active_seconds`, `active_interval_count`, and an `applications` map. Each bin aggregates its observed fragments. The count preserves the distinction between contiguous and separated active runs, and the timestamps denote bin boundaries. |
 | `uncategorized` | `application_seconds` and `website_seconds` currently mean time in `Other application` and `Other website`. Conflicting labels have distinct buckets. No behavioral categories are inferred or read from dashboard settings. |
 
+### Optional block website detail
+
+Pass `--block-websites` with `--json` and a date or range command, including `--today` or `--yesterday`. Without the flag, both of these fields are absent from every block.
+
+| Block field | Meaning |
+| --- | --- |
+| `websites` | Approved domain names or generic groups mapped to reconciled seconds within the block. With eligible foreground browser time and no compatible tab evidence, the field is `null`. With no eligible time in a recognized foreground browser, it is `{}`. A populated map can represent partial coverage. |
+| `browser_gap_seconds` | Confirmed foreground time in recognized browsers within the block that lacks compatible tab evidence. Zero means none of the recognized foreground browser time in the block lacks tab evidence. |
+
+Each block uses the same device and browser-family match, AFK filter and privacy labels as the device website totals. Across all blocks, the website durations sum to the device website totals, and the browser gap seconds sum to `coverage.browser.gap_seconds`. Use `--details` separately to include all coverage spans.
+
+### Watcher coverage
+
 Coverage records have a `state` of `missing`, `outside_observation`, `no_records`, or `observed`. They also hold a `buckets` count and two lists, `observed` and `gaps`. Each item has `start`, `end`, and `seconds`. The associated `observed_interval_count`, `gap_count`, `observed_seconds`, and `gap_seconds` always use the full evidence. By default, long lists show the 12 longest spans in chronological order, favoring earlier spans for ties. Use `--details --json` to retrieve every exact span. Browser observations show the raw tab watcher's time coverage, and browser gaps measure missing compatible evidence within confirmed browser foreground time. AFK conflicts count as gaps in usable AFK coverage even when both states were observed.
+
+`gap_bands` gives a `count` and total `seconds` for each of `under_5_seconds`, `5_to_under_60_seconds`, and `60_seconds_or_more`. These bands describe duration without attributing the cause of a gap. `longest_gap` has the same shape as a gap list item, favors the earliest span for equal durations, and is `null` if the watcher has no gap in scope. Both fields use all gaps regardless of the display limit. A missing watcher can have a gap covering the full expected observation period.
 
 ## Duration rules
 
