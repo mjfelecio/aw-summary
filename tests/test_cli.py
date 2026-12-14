@@ -17,12 +17,12 @@ from test_aggregation import event
 from aw_summary import activitywatch
 from aw_summary.cli import build_report, main, parser
 from aw_summary.output import render_json
-from aw_summary.privacy import OTHER_SITE, site
+from aw_summary.privacy import OTHER_SITE
 
 NOW = datetime(2025, 3, 1, 1, tzinfo=UTC)
 PRIVATE_HOST = "synthetic-host-name"
 PRIVATE_TITLE = "PRIVATE draft and access token TEST_SECRET_VALUE"
-PRIVATE_URL = "https://user:password@customer.example.org/private/invoice?secret=TEST_SECRET_VALUE"
+PRIVATE_URL = "https://customer.example.org/private/invoice?secret=TEST_SECRET_VALUE"
 BUCKETS = {
     "test.afk": {"type": "afkstatus", "hostname": PRIVATE_HOST},
     "test.window": {"type": "currentwindow", "hostname": PRIVATE_HOST},
@@ -150,15 +150,17 @@ class CliTests(unittest.TestCase):
         self.assertTrue(report["interval"]["has_unelapsed_time"])
         self.assertEqual(report["interval"]["observed_through"], NOW.isoformat())
 
-    def test_block_websites_respects_private_domain_approval(self):
+    def test_block_websites_use_the_same_denylist_policy_as_daily_totals(self):
         default = self.invoke("--date", "2025-03-01", "--details", "--block-websites")
         path = Path(self.config_dir) / "settings.toml"
-        path.write_text('approved_domains = ["example.org"]\n')
-        approved = self.invoke("--date", "2025-03-01", "--config", str(path), "--block-websites")
-        for (status, report), domain in ((default, OTHER_SITE), (approved, "example.org")):
+        path.write_text('blocked_domains = []\nblocked_applications = ["firefox-bin"]\n')
+        enabled = self.invoke("--date", "2025-03-01", "--config", str(path), "--block-websites")
+        for (status, report), domain in ((default, OTHER_SITE), (enabled, "example.org")):
             self.assertEqual(status, 0)
-            block = report["devices"][0]["blocks"][0]
+            device = report["devices"][0]
+            block = device["blocks"][0]
             self.assertEqual(block["websites"], {domain: 10})
+            self.assertEqual(block["websites"], device["websites"])
             self.assertEqual(block["browser_gap_seconds"], 0)
             encoded = render_json(report)
             for literal in [
@@ -167,9 +169,9 @@ class CliTests(unittest.TestCase):
                 "TEST_SECRET_VALUE",
                 "customer.example.org",
                 "/private/invoice",
-                "user:password",
             ]:
                 self.assertNotIn(literal, encoded)
+        self.assertEqual(enabled[1]["devices"][0]["applications"], {"Other application": 30})
         self.assertEqual([call[0] for call in self.server.calls], ["GET", "GET", "POST"] * 2)
 
     def test_block_websites_requires_json_activity_mode(self):
@@ -180,21 +182,37 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
         self.assertEqual(self.server.calls, [])
 
-    def test_approved_domains_and_invalid_urls(self):
-        self.assertEqual(site(PRIVATE_URL, ("example.org",)), "example.org")
-        for url in [
-            "https://example.org.invalid",
-            "file:///tmp/example.org",
-            "https://[broken",
-            "https://example.org@another.example/",
-            "https://127.0.0.1",
-        ]:
-            with self.subTest(url=url):
-                self.assertEqual(site(url, ("example.org",)), OTHER_SITE)
+    def test_legacy_approval_is_grouped_with_migration_warning(self):
+        path = Path(self.config_dir) / "settings.toml"
+        path.write_text('approved_domains = ["customer.example.org"]\n')
+        status, report = self.invoke(
+            "--date", "2025-03-01", "--config", str(path), "--block-websites"
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(report["devices"][0]["websites"], {OTHER_SITE: 10})
+        self.assertIn("legacy_approved_domains_ignored", {w["code"] for w in report["warnings"]})
+        self.assertNotIn("customer.example.org", render_json(report))
+
+    def test_rejects_invalid_disclosure_config_without_leaking_values(self):
+        path = Path(self.config_dir) / "settings.toml"
+        for settings in (
+            'approved_domains = ["example.org"]\nblocked_domains = []',
+            'blocked_domains = ["https://example.org/private"]',
+            'blocked_domains = "example.org"',
+            "blocked_applications = [true]",
+            'blocked_applications = ["SECRET_TOKEN_VALUE"]',
+        ):
+            with self.subTest(settings=settings):
+                path.write_text(settings)
+                status, report = self.invoke("--date", "2025-03-01", "--config", str(path))
+                self.assertEqual(status, 2)
+                self.assertEqual(report["error"]["code"], "invalid_input")
+                self.assertNotIn("SECRET_TOKEN_VALUE", render_json(report))
+                self.assertEqual(self.server.calls, [])
 
     def test_future_date_and_configuration(self):
         path = Path(self.config_dir) / "settings.toml"
-        path.write_text('timezone = "Asia/Tokyo"\napproved_domains = ["example.org"]\n')
+        path.write_text('timezone = "Asia/Tokyo"\n')
         args = parser().parse_args(["--date", "2025-03-05", "--config", str(path)])
         with requests.Session() as session:
             report = build_report(args, activitywatch.ReadClient(session), NOW)

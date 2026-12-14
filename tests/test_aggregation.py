@@ -12,6 +12,7 @@ from aw_summary.aggregate import (
 )
 from aw_summary.config import boundaries, timezone
 from aw_summary.intervals import SECOND, instant, overlap, partition, subtract, tick, union
+from aw_summary.privacy import Disclosure
 
 ORIGIN = datetime(2025, 3, 1, tzinfo=UTC)
 ZERO = tick(ORIGIN)
@@ -29,9 +30,15 @@ def event(start, duration, **data):
     }
 
 
-def summarize(events, buckets=BUCKETS, end=60, now=600, domains=(), **options):
+def summarize(events, buckets=BUCKETS, end=60, now=600, disclosure=None, **options):
     return summary(
-        buckets, events, (ZERO, ZERO + end * SECOND), UTC, ZERO + now * SECOND, domains, **options
+        buckets,
+        events,
+        (ZERO, ZERO + end * SECOND),
+        UTC,
+        ZERO + now * SECOND,
+        disclosure or Disclosure(),
+        **options,
     )
 
 
@@ -190,17 +197,17 @@ class AggregationTests(unittest.TestCase):
                 AFK.id: [event(0, 25, status="not-afk"), event(25, 5, status="afk")],
                 BROWSER.id: [event(0, 30, url="https://example.org/page")],
                 edge_tab.id: [
-                    event(10, 20, url="https://sample.example/path"),
+                    event(10, 20, url="https://sample.example.net/path"),
                     event(22, 2, url="https://example.org/other"),
                 ],
             },
             [*BUCKETS, edge_tab],
-            domains=("example.org", "sample.example"),
+            disclosure=Disclosure(blocked_domains=()),
         )
         self.assertEqual(result["durations"]["confirmed_active_foreground_seconds"], 25)
         self.assertEqual(result["durations"]["reconciled_browser_seconds"], 15)
         self.assertEqual(
-            result["websites"], {"example.org": 10, "Ambiguous website": 2, "sample.example": 3}
+            result["websites"], {"example.org": 10, "Ambiguous website": 2, "example.net": 3}
         )
 
     def test_website_blocks_reconcile_across_midnight_and_half_hour_boundaries(self):
@@ -217,8 +224,8 @@ class AggregationTests(unittest.TestCase):
             ],
             BROWSER.id: [
                 event(86390, 25, url="https://example.org/page"),
-                event(86400, 3, url="https://sample.example/overlap"),
-                event(89995, 10, url="https://restricted.example/path"),
+                event(86400, 3, url="https://sample.example.net/overlap"),
+                event(89995, 10, url="https://restricted.example.com/path"),
                 event(91800, 10, url="https://example.org/background"),
             ],
         }
@@ -226,7 +233,7 @@ class AggregationTests(unittest.TestCase):
             records,
             end=91810,
             now=92000,
-            domains=("example.org", "sample.example"),
+            disclosure=Disclosure(blocked_domains=("restricted.example.com",)),
             block_websites=True,
         )
         combined = Counter()
@@ -254,6 +261,34 @@ class AggregationTests(unittest.TestCase):
             sum(block["browser_gap_seconds"] for block in result["blocks"]),
             result["coverage"]["browser"]["gap_seconds"],
         )
+
+    def test_denylist_keeps_blocked_browser_and_application_durations(self):
+        raw = {
+            WINDOW.id: [
+                event(0, 10, app="firefox"),
+                event(10, 10, app="firefox-bin"),
+                event(20, 10, app="tool-example"),
+                event(30, 10, app="another-tool"),
+            ],
+            AFK.id: [event(0, 40, status="not-afk")],
+            BROWSER.id: [
+                event(0, 8, url="https://deep.blocked.example.org/path"),
+                event(8, 12, url="https://unblocked.example.org/path"),
+            ],
+        }
+        open_policy = Disclosure(blocked_domains=(), blocked_applications=frozenset())
+        filtered = Disclosure(("blocked.example.org",), frozenset({"firefox", "tool-example"}))
+        full = summarize(raw, disclosure=open_policy, block_websites=True)
+        result = summarize(raw, disclosure=filtered, block_websites=True)
+        self.assertEqual(full["durations"], result["durations"])
+        self.assertEqual(result["durations"]["reconciled_browser_seconds"], 20)
+        self.assertEqual(result["applications"], {"Other application": 30, "another-tool": 10})
+        self.assertEqual(
+            full["applications"], {"Firefox": 20, "tool-example": 10, "another-tool": 10}
+        )
+        self.assertEqual(result["websites"], {"Other website": 8, "example.org": 12})
+        self.assertEqual(result["blocks"][0]["applications"], result["applications"])
+        self.assertEqual(result["blocks"][0]["websites"], result["websites"])
 
     def test_missing_or_stale_afk(self):
         result = summarize({WINDOW.id: [event(0, 10, app="code")]}, [WINDOW])

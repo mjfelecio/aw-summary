@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, tzinfo
 
 from .intervals import SECOND, Span, instant, overlap, partition, seconds, subtract, tick, union
-from .privacy import CONFLICT_APP, CONFLICT_SITE, OTHER_APP, OTHER_SITE, application, site
+from .privacy import CONFLICT_APP, CONFLICT_SITE, OTHER_APP, OTHER_SITE, Disclosure
 
 STALE_AFTER = 180 * SECOND
 BLOCK_LENGTH = 30 * 60 * SECOND
@@ -42,7 +42,7 @@ def event_times(raw: object) -> Span | None:
     return start, end
 
 
-def collect_events(buckets, records, bounds, approved_domains):
+def collect_events(buckets, records, bounds, disclosure: Disclosure):
     events: dict[str, list[Event]] = defaultdict(list)
     invalid: Counter[str] = Counter()
     for bucket in buckets:
@@ -65,9 +65,9 @@ def collect_events(buckets, records, bounds, approved_domains):
                 invalid[kind] += 1
                 continue
             if kind == "window":
-                value, family = application(value)
+                value, family = disclosure.application(value, bucket.device)
             if kind == "browser":
-                value, family = site(value, approved_domains), bucket.family
+                value, family = disclosure.site(value), bucket.family
             events[kind].append(Event((start, end), value, family))
     return events, invalid
 
@@ -228,12 +228,12 @@ def summary(
     bounds: Span,
     zone: tzinfo,
     now: int,
-    approved_domains: tuple,
+    disclosure: Disclosure,
     *,
     details: bool = False,
     block_websites: bool = False,
 ):
-    events, invalid = collect_events(buckets, records, bounds, approved_domains)
+    events, invalid = collect_events(buckets, records, bounds, disclosure)
     active, away, unknown, known_afk, covered, afk_conflicts, ambiguous = window_activity(
         events["window"], events["afk"]
     )

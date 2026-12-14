@@ -7,7 +7,7 @@ Read-only ActivityWatch summaries for a local terminal or other tools. The CLI r
 You need a running desktop [ActivityWatch](https://activitywatch.net/) installation and [uv](https://docs.astral.sh/uv/). The CLI uses Python 3.11 or later. `uv` can provision the interpreter in an isolated tool environment.
 
 ```sh
-uv tool install 'git+https://github.com/mjfelecio/aw-summary@v0.2.0'
+uv tool install 'git+https://github.com/mjfelecio/aw-summary@v0.3.0'
 aw-summary --health
 ```
 
@@ -27,16 +27,21 @@ aw-summary --help
 
 Install and enable the appropriate ActivityWatch window and AFK watchers, and the browser extension if you want tab evidence. Run `--health` to check the local API and recent watcher records. An idle browser can have old records while the extension is operating normally. If the API is unavailable, open the ActivityWatch desktop application and check its tray and watcher logs before retrying.
 
-The default timezone is UTC. To set a personal timezone or approve website disclosure, put a TOML file at `${XDG_CONFIG_HOME:-$HOME/.config}/aw-summary/config.toml`, or supply `--config FILE`.
+The default timezone is UTC. Configure it and disclosure in a TOML file at `${XDG_CONFIG_HOME:-$HOME/.config}/aw-summary/config.toml`, or supply `--config FILE`.
 
 ```toml
 timezone = "Europe/Oslo"
-approved_domains = ["example.org"]
+blocked_domains = ["private.example.org"]
+blocked_applications = ["example-editor"]
 ```
 
-`--timezone` overrides the file. Approval discloses the configured DNS name for matching subdomains too. Only approve domains suitable for the output's destination. By default all website durations are grouped; unrecognized applications are grouped too. See the [security policy](SECURITY.md) for what leaves the process.
+`--timezone` overrides the file. Each list enables denylist disclosure for its own activity type. An empty list discloses every eligible label. If `blocked_domains` is absent, all websites are grouped. If `blocked_applications` is absent, only built-in application labels are shown.
 
-Use `--block-websites` with a JSON activity report when the timing of browser activity matters. With an empty approved-domain list, it shows the amount of reconciled website activity within each half hour under generic labels. With approved domains, it can show when those domains were used. Review the output before sharing it.
+Domain blocks match the named host and its subdomains before the report reduces website names to a registrable domain. Application blocks match normalized executable identifiers or canonical app labels, case-insensitively. Blocking a known alias blocks its canonical group. Blocked time stays in `Other application` or `Other website`, and browser recognition still uses the original application identity.
+
+Version 0.3 removes domain allowlisting. Older configs using `approved_domains` keep websites grouped and return a migration warning. Remove the old key before adding `blocked_domains`. To keep all sites grouped, omit both keys.
+
+Use `--block-websites` with JSON when the timing of browser activity matters. It uses the same disclosure rules as daily totals. Public domain and application names can still reveal sensitive interests, affiliations, or client relationships. Review reports before sharing them. See the [security policy](SECURITY.md) for the limits of automatic filtering.
 
 ## Interpret results
 

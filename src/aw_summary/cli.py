@@ -71,6 +71,10 @@ def build_report(args, client: activitywatch.ReadClient, now: datetime) -> dict:
         (start, end), cutoff = config.boundaries(first, last, zone, now)
 
     version, buckets, warnings = activitywatch.inventory(client)
+    if settings.legacy_approval:
+        warnings.append(
+            aggregate.warning("legacy_approved_domains_ignored", affects=["browser", "blocks"])
+        )
     groups = activitywatch.device_groups(buckets)
     report = {
         "schema_version": SCHEMA_VERSION,
@@ -119,7 +123,7 @@ def build_report(args, client: activitywatch.ReadClient, now: datetime) -> dict:
                 (start, cutoff),
                 zone,
                 as_of,
-                settings.approved_domains,
+                settings.disclosure,
                 details=args.details,
                 block_websites=args.block_websites,
             )

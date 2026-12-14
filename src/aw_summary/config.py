@@ -8,7 +8,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .intervals import Span, tick
-from .privacy import domain
+from .privacy import OTHER_APP, Disclosure, application_name, domain
 
 MAX_DAYS = 31
 
@@ -16,7 +16,17 @@ MAX_DAYS = 31
 @dataclass(frozen=True)
 class Config:
     timezone: str = "UTC"
-    approved_domains: tuple[str, ...] = ()
+    disclosure: Disclosure = Disclosure()
+    legacy_approval: bool = False
+
+
+def strings(data: dict, key: str) -> list[str] | None:
+    if key not in data:
+        return None
+    values = data[key]
+    if not isinstance(values, list) or any(not isinstance(item, str) for item in values):
+        raise ValueError(f"{key} must be an array of strings")
+    return values
 
 
 def load(path: Path | None) -> Config:
@@ -34,19 +44,29 @@ def load(path: Path | None) -> Config:
         raise ValueError("The requested configuration file does not exist") from None
     except (OSError, ValueError):
         raise ValueError("Could not read the configuration as TOML") from None
-    if data.keys() - {"timezone", "approved_domains"}:
+    if data.keys() - {"timezone", "approved_domains", "blocked_domains", "blocked_applications"}:
         raise ValueError("Unknown configuration key")
     timezone = data.get("timezone", "UTC")
-    names = data.get("approved_domains", [])
-    if not isinstance(timezone, str) or not isinstance(names, list):
-        raise ValueError("Expected timezone text and an array of approved domains")
-    if any(not isinstance(name, str) for name in names):
-        raise ValueError("Approved domains must be strings")
+    if not isinstance(timezone, str):
+        raise ValueError("Expected timezone text")
+    legacy = strings(data, "approved_domains") is not None
+    hosts = strings(data, "blocked_domains")
+    if legacy and hosts is not None:
+        raise ValueError("Remove approved_domains before configuring blocked_domains")
     try:
-        domains = {domain(name) for name in names}
+        domains = tuple(sorted({domain(name) for name in hosts})) if hosts is not None else None
     except ValueError:
-        raise ValueError("Approved domains must be DNS names without paths or schemes") from None
-    return Config(timezone, tuple(sorted(domains, key=lambda name: (-len(name), name))))
+        raise ValueError("Blocked domains must be DNS names without paths or schemes") from None
+    applications = strings(data, "blocked_applications")
+    blocked_apps = None
+    if applications is not None:
+        labels = {application_name(app)[0] for app in applications}
+        if OTHER_APP in labels:
+            raise ValueError(
+                "Blocked applications must be application names or executable identifiers"
+            )
+        blocked_apps = frozenset(label.lower() for label in labels)
+    return Config(timezone, Disclosure(domains, blocked_apps), legacy)
 
 
 def timezone(name: str) -> ZoneInfo:

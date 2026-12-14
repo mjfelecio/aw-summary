@@ -33,7 +33,7 @@ An activity report adds `interval` with the inclusive `first_date` and `last_dat
 | `coverage_complete` | True when the elapsed interval has usable window and unambiguous AFK observations throughout and all eligible browsing is covered. For a current day also consult `has_unelapsed_time`. Full watcher coverage still describes computer observations only. |
 | `durations` | Seconds or null, using the rules below. |
 | `applications` | Map from privacy-filtered application names to confirmed foreground seconds, or null. |
-| `websites` | Map from approved domain names or generic groups to reconciled browser seconds, or null. |
+| `websites` | Map from disclosed registrable domains or generic groups to reconciled browser seconds, or null. |
 | `blocks` | Chronological half-hour bins with `slot_start`, `slot_end`, `active_seconds`, `active_interval_count`, and an `applications` map. Each bin aggregates its observed fragments. The count preserves the distinction between contiguous and separated active runs, and the timestamps denote bin boundaries. |
 | `uncategorized` | `application_seconds` and `website_seconds` currently mean time in `Other application` and `Other website`. Conflicting labels have distinct buckets. No behavioral categories are inferred or read from dashboard settings. |
 
@@ -43,10 +43,12 @@ Pass `--block-websites` with `--json` and a date or range command, including `--
 
 | Block field | Meaning |
 | --- | --- |
-| `websites` | Approved domain names or generic groups mapped to reconciled seconds within the block. With eligible foreground browser time and no compatible tab evidence, the field is `null`. With no eligible time in a recognized foreground browser, it is `{}`. A populated map can represent partial coverage. |
+| `websites` | Disclosed registrable domains or generic groups mapped to reconciled seconds within the block. With eligible foreground browser time and no compatible tab evidence, the field is `null`. With no eligible time in a recognized foreground browser, it is `{}`. A populated map can represent partial coverage. |
 | `browser_gap_seconds` | Confirmed foreground time in recognized browsers within the block that lacks compatible tab evidence. Zero means none of the recognized foreground browser time in the block lacks tab evidence. |
 
 Each block uses the same device and browser-family match, AFK filter and privacy labels as the device website totals. Across all blocks, the website durations sum to the device website totals, and the browser gap seconds sum to `coverage.browser.gap_seconds`. Use `--details` separately to include all coverage spans.
+
+Setting `blocked_domains` or `blocked_applications` enables denylist disclosure for that label type. Excluded durations stay under generic labels, so covered time remains represented. Application display filtering preserves the browser family used in reconciliation. Reports with the retired `approved_domains` configuration carry a `legacy_approved_domains_ignored` warning and group all websites.
 
 ### Watcher coverage
 
